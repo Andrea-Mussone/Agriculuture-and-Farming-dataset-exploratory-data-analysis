@@ -1,0 +1,224 @@
+---
+title: "agriculture_dataset"
+date: "2026-04-29"
+output:
+  html_document: default
+  pdf_document: default
+---
+
+
+```{r libray, include=FALSE}
+
+#importing library
+
+library(ggplot2)
+library(tidyverse)
+library(tidytext)
+library(dplyr)
+library(stringr)
+library(scales)
+library(plotly)
+library(nlme)
+library(tm)
+library(Matrix)
+library(glmnet)
+library(caret)
+library(kableExtra)
+library(tinytex)
+library(plyr)
+library(tidyverse)
+library(ggpubr)
+library(PerformanceAnalytics)
+
+
+
+```
+
+
+```{r data, include=FALSE}
+
+#importing data
+
+d1 <- read.csv("agriculture_dataset.csv")
+
+```
+
+
+```{r dataformat, include=FALSE}
+
+#data structure and formatting
+
+str(d1)
+na_values <- which(is.na(d1))
+na_values #0 Na values
+lapply(d1,unique) #no double results found
+table(d1$Crop_Type) #data frequency
+table(d1$Irrigation_Type)
+```
+
+
+```{r}
+
+#statistical summary 
+#tables
+
+f_stat <- function(x) {c("Mean" = mean(x, na.rm = TRUE), "Median" = median(x, na.rm = TRUE) , "Stdev" = sd(x) , "Q1" = quantile(x, 0.25, na.rm = TRUE) , "Q3" = quantile(x, 0.75, na.rm = TRUE))}
+
+table <- sapply(d1[c(3,5:7,10)], f_stat)
+
+table_ready <- kable(
+  table,
+  digits = 2,
+  col.names = c("Farm area/acres", "Fertilizer/tons", "Pesticide/kg", "Yield/tons", "Water usage/cubic meters")
+) %>%
+  kable_styling(
+    full_width = FALSE,
+    position = "center",
+    bootstrap_options = c("bordered", "striped", "hover")
+  )
+
+table_ready
+
+```
+
+
+```{r}
+#Exploratory data analysis
+
+#differences between crop types and tested parameters (Farm area, Fertilize use, Pesticide use, Yield generated, Water usage)
+
+#Farm area 
+ggboxplot(
+  d1, x = "Crop_Type", y = "Farm_Area.acres.",
+  color = "Crop_Type")+
+  scale_color_manual(values=c('mediumorchid4','skyblue4' , "palegreen3", "yellow3", "black" , "pink" , "orange" , "darkblue","darkgreen","honeydew4"))+
+  theme_pubclean()+
+  theme(legend.position = "none")+
+  labs(x = "Crop type" , y = "Farm area (acres)")
+
+#Fertilizer use
+ggboxplot(
+  d1, x = "Crop_Type", y = "Fertilizer_Used.tons.",
+  color = "Crop_Type")+
+  scale_color_manual(values=c('mediumorchid4','skyblue4' , "palegreen3", "yellow3", "black" , "pink" , "orange" , "darkblue","darkgreen","honeydew4"))+
+  theme_pubclean()+
+  theme(legend.position = "none")+
+  labs(x = "Crop type" , y = "Fertilizer used (tons)")
+
+#Pesticide use
+ggboxplot(
+  d1, x = "Crop_Type", y = "Pesticide_Used.kg.",
+  color = "Crop_Type")+
+  scale_color_manual(values=c('mediumorchid4','skyblue4' , "palegreen3", "yellow3", "black" , "pink" , "orange" , "darkblue","darkgreen","honeydew4"))+
+  theme_pubclean()+
+  theme(legend.position = "none")+
+  labs(x = "Crop type" , y = "Pesticides used (Kg)")
+
+#yield
+ggboxplot(
+  d1, x = "Crop_Type", y = "Yield.tons.",
+  color = "Crop_Type")+
+  scale_color_manual(values=c('mediumorchid4','skyblue4' , "palegreen3", "yellow3", "black" , "pink" , "orange" , "darkblue","darkgreen","honeydew4"))+
+  theme_pubclean()+
+  theme(legend.position = "none")+
+  labs(x = "Crop type" , y = "Yield (tons)")
+
+#Water usage
+ggboxplot(
+  d1, x = "Crop_Type", y = "Water_Usage.cubic.meters.",
+  color = "Crop_Type")+
+  scale_color_manual(values=c('mediumorchid4','skyblue4' , "palegreen3", "yellow3", "black" , "pink" , "orange" , "darkblue","darkgreen","honeydew4"))+
+  theme_pubclean()+
+  theme(legend.position = "none")+
+  labs(x = "Crop type" , y = "Wter usage (cubic meters)")
+
+#Boxplots were chosen over error bars to better represent the distribution of the data and to assess differences between groups based on the median, especially given the wide variability in the dataset.
+
+#Farm area - Rice appears to utilize the largest farm area overall, reaching values close to 500 acres, followed by barley and maize. When focusing on the median, maize shows a slightly higher typical farm area than rice. However, considering the full distribution, rice tends to have larger farm areas overall, as indicated by its higher upper quartile (Q3), suggesting that larger farms are more common for rice cultivation.
+
+#Fertilizer used - Potatoes require the highest amount of fertilizer, reaching values close to 10 tons, followed by rice. This suggests that these crops generally demand greater fertilizer input compared to others.
+
+#Pesticide used - Pesticide usage, based on the medians, is highest for tomato, wheat, cotton, and potatoes, suggesting that these crops generally require more pest control, likely due to higher susceptibility to insect pressure. However, the data also show a wide distribution, as indicated by the long upper whiskers, suggesting substantial variability in pesticide use within these crops.
+
+#Yield - Based on the median values, tomato, carrots, and soybean show the highest yields. In contrast, barley and rice display greater variability, as indicated by a wider spread across the interquartile range and more dispersed values in both lower and upper quantiles.
+
+#Water usage - Based on median values, tomatoes, carrots, potatoes, and rice exhibit the highest irrigation requirements. In contrast, cotton shows substantial variability, suggesting that while its median may not be the highest, some observations indicate high water usage, reflected in its wide distribution.
+```
+
+
+```{r}
+# Water usage by crop measured by irrigation type
+
+
+d1$Crop_Type <- as.factor(d1$Crop_Type)
+d1$Irrigation_Type <- as.factor(d1$Irrigation_Type)
+
+summarization <- d1 %>%
+  dplyr::group_by(Crop_Type, Irrigation_Type) %>%
+  dplyr::summarise(
+    mean_water = mean(Water_Usage.cubic.meters., na.rm = TRUE),
+    .groups = "drop"
+  )
+
+summarization_df <- as.data.frame(summarization)
+
+ggplot(data = summarization_df,
+       aes(x = Irrigation_Type, y = mean_water, fill = Irrigation_Type)) +
+  geom_bar(stat = "identity", width = 1, position = position_dodge(width = 1)) +
+  facet_wrap(~Crop_Type) +
+  theme_pubclean() +
+  theme(legend.position = "right", axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1)) +
+  labs(x = "Crop type", y = "Water usage (cubic meters)", fill = "Irrigation type") +
+  scale_fill_manual(values = c(
+    'grey','skyblue4','palegreen4','yellow3','orange4'
+  ))
+
+#the anaylsis explain the water usage needed per each crop by crop type 
+
+# Overall, flood irrigation appears to be the technique associated with the highest water usage across different crops. Sprinkler irrigation techniques also seem to be widely used across the various crops tested. When examining individual crops, it is interesting to note that potatoes appear to be the only crop irrigated using rain-fed techniques.
+  
+  
+```
+
+
+
+
+```{r}
+#effect of soil type on crops yield across seasons
+
+
+d1$Soil_Type <- as.factor(d1$Soil_Type)
+d1$Season <- as.factor(d1$Season)
+
+d1_ys <- d1 %>%
+  dplyr::group_by(Soil_Type, Season)%>%
+  dplyr::summarise( mean_yield = mean(Yield.tons., na.rm = TRUE) )
+
+
+ggplot(d1_ys, aes(x = Season, y = mean_yield, color = Soil_Type, group = Soil_Type)) +
+  geom_line(size = 0.7) +
+  geom_point(size = 1)+
+  theme_pubclean()+
+  theme(legend.position = "right")+
+  labs(x = "Season", y = "Yield (tons)")+
+  scale_colour_manual(values = c ( "grey","skyblue4", "orange4", "gold4", "palegreen4"))
+  
+
+#Crop yield appears to be influenced by both season and soil type. Silty soil shows higher productivity during the Rabi season and the lowest yield during the Zaid season. In contrast, clay and sandy soils exhibit relatively consistent productivity across seasons, with no substantial variation. Loamy soil, however, demonstrates increased productivity during the Zaid season, while yields are lowest during the Kharif season.
+
+```
+
+
+
+```{r}
+#correlation matrix pearson correlation
+
+correlation_matrix <-chart.Correlation(d1[, c(3,5:7,10)], histogram=TRUE, pch=19)
+
+correlation_matrix
+
+
+#All the correlations tested with the Pearson correlation coefficient methods indicate very small, negligible (<1) correlation both positive and negative.
+
+```
+
